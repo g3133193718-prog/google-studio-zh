@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Google Studio 实时汉化",
+  "version": "0.1.0",
+  "description": "实时将 Google AI Studio、Google Flow 等页面英文 UI 翻译为中文",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://aistudio.google.com/*",
+        "https://flow.google/*",
+        "https://flowmusic.google/*",
+        "https://labs.google/*"
+      ],
+      "js": ["dict.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
