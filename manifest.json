@@ -1,9 +1,23 @@
 {
   "manifest_version": 3,
   "name": "Google Studio 实时汉化",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "实时将 Google AI Studio、Google Flow 等页面英文 UI 翻译为中文",
   "permissions": ["storage"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Google Studio 实时汉化",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
   "content_scripts": [
     {
       "matches": [
