@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Google Studio 实时汉化</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-root">
+    <header class="header">
+      <div class="brand">
+        <img class="brand-icon" src="icons/icon48.png" alt="" width="28" height="28">
+        <div class="brand-meta">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Google Studio 实时汉化</h1>
+            <span class="version-badge" id="version-badge">v0.2.0</span>
+          </div>
+          <p class="brand-status" id="global-status">已开启实时汉化</p>
+        </div>
+      </div>
+      <label class="switch" title="开启或关闭实时汉化">
+        <input type="checkbox" id="toggle-enabled" aria-label="开启实时汉化">
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="card" aria-label="显示与缓存设置">
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-label">悬停显示英文原文气泡</span>
+          <span class="setting-desc">鼠标悬停已汉化文字时弹出原文</span>
+        </div>
+        <label class="switch switch-sm">
+          <input type="checkbox" id="toggle-tooltip" aria-label="悬停显示英文原文气泡">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-label">显示页面悬浮按钮</span>
+          <span class="setting-desc">支持拖拽贴边与折叠，可在此隐藏</span>
+        </div>
+        <label class="switch switch-sm">
+          <input type="checkbox" id="toggle-fab" aria-label="显示页面悬浮按钮">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-label">AI 翻译缓存</span>
+          <span class="setting-desc" id="cache-count">已缓存 0 条</span>
+        </div>
+        <button type="button" class="btn-secondary" id="btn-clear-cache">清空缓存</button>
+      </div>
+    </section>
+
+    <section class="card" aria-label="自定义词典">
+      <div class="section-header">
+        <div class="section-title-group">
+          <h2 class="section-title">自定义词典</h2>
+          <span class="count-pill" id="dict-count">0 条</span>
+        </div>
+        <span class="section-hint">优先级高于内置词典与 AI</span>
+      </div>
+
+      <form class="dict-form" id="custom-dict-form" autocomplete="off">
+        <input
+          type="text"
+          id="dict-en"
+          class="text-input"
+          placeholder="英文原文"
+          maxlength="200"
+          aria-label="英文原文"
+        >
+        <input
+          type="text"
+          id="dict-zh"
+          class="text-input"
+          placeholder="中文译文"
+          maxlength="200"
+          aria-label="中文译文"
+        >
+        <button type="submit" class="btn-primary" id="btn-add-dict">添加</button>
+      </form>
+      <p class="form-feedback" id="dict-feedback" role="status" aria-live="polite"></p>
+
+      <div class="dict-list" id="custom-dict-list"></div>
+    </section>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
