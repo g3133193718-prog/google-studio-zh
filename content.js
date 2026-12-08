@@ -13,23 +13,37 @@
     '[translate="no"]', '.notranslate',
     '.material-icons', '.material-symbols-outlined', '.material-symbols-rounded',
     '.material-symbols-sharp', '.google-symbols',
-    '#gstudio-fab-wrap', '#gstudio-translator-btn', '#gstudio-tooltip'
+    '#gstudio-fab-host', '#gstudio-fab-wrap', '#gstudio-translator-btn', '#gstudio-tooltip'
   ];
 
+  const FLOW_EXCLUDE_SELECTORS = ['[data-prompt-input]', '[data-testid*="prompt-input"]'];
   const SITE_EXCLUDE_SELECTORS = {
     'aistudio.google.com': [
       'ms-cmark-node', 'ms-text-chunk', 'ms-code-block',
       'ms-autosize-textarea', 'ms-prompt-input-wrapper',
       '.markdown-body', '.prose'
     ],
-    'flow.google': ['[data-prompt-input]', '[data-testid*="prompt-input"]'],
-    'flowmusic.google': ['[data-prompt-input]', '[data-testid*="prompt-input"]'],
-    'labs.google': ['[data-prompt-input]', '[data-testid*="prompt-input"]']
+    'flow.google': FLOW_EXCLUDE_SELECTORS,
+    'flow.google.com': FLOW_EXCLUDE_SELECTORS,
+    'flowmusic.google': FLOW_EXCLUDE_SELECTORS,
+    'flowmusic.app': FLOW_EXCLUDE_SELECTORS,
+    'labs.google': FLOW_EXCLUDE_SELECTORS
   };
+
+  function getSiteExcludeSelectors(host) {
+    if (!host) return [];
+    const lowerHost = host.toLowerCase();
+    for (const [domain, selectors] of Object.entries(SITE_EXCLUDE_SELECTORS)) {
+      if (lowerHost === domain || lowerHost.endsWith(`.${domain}`)) {
+        return selectors;
+      }
+    }
+    return [];
+  }
 
   const hostname = (window.location && window.location.hostname) || '';
   const EXCLUDE_SELECTOR = BASE_EXCLUDE_SELECTORS
-    .concat(SITE_EXCLUDE_SELECTORS[hostname] || [])
+    .concat(getSiteExcludeSelectors(hostname))
     .join(',');
 
   // 构建大小写不敏感的静态词典与用户自定义词典
@@ -194,6 +208,8 @@
   }
 
   function setEnabledState(nextEnabled, persist = false) {
+    clearTimeout(aiNoticeTimer);
+    aiNoticeTimer = null;
     enabled = Boolean(nextEnabled);
     if (persist) {
       chrome.storage.local.set({ gstudio_enabled: enabled });
@@ -514,6 +530,32 @@
     }
   }
 
+  function getOverlayMountRoot() {
+    return document.documentElement || document.body;
+  }
+
+  function showTopLayer(el) {
+    if (!el || !el.isConnected) return;
+    if (typeof el.showPopover === 'function') {
+      try {
+        if (!el.matches(':popover-open')) {
+          el.showPopover();
+        }
+      } catch (_) {}
+    }
+  }
+
+  function hideTopLayer(el) {
+    if (!el) return;
+    if (typeof el.hidePopover === 'function') {
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover();
+        }
+      } catch (_) {}
+    }
+  }
+
   // =========================================================
   // 9. v0.2 新增：悬停显示英文原文气泡（不破坏页面 DOM 结构）
   // =========================================================
@@ -524,8 +566,13 @@
   function createHoverTooltip() {
     tooltipEl = document.createElement('div');
     tooltipEl.id = 'gstudio-tooltip';
+    if (typeof tooltipEl.showPopover === 'function') {
+      tooltipEl.setAttribute('popover', 'manual');
+    }
     Object.assign(tooltipEl.style, {
       position: 'fixed',
+      inset: 'auto',
+      margin: '0',
       zIndex: '2147483647',
       display: 'none',
       pointerEvents: 'none',
@@ -541,9 +588,10 @@
       boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
       backdropFilter: 'blur(8px)',
       wordBreak: 'break-word',
-      whiteSpace: 'pre-wrap'
+      whiteSpace: 'pre-wrap',
+      overflow: 'visible'
     });
-    document.body.appendChild(tooltipEl);
+    getOverlayMountRoot().appendChild(tooltipEl);
 
     document.addEventListener('mouseover', handleMouseOver, { passive: true });
     document.addEventListener('mousedown', hideTooltip, { capture: true, passive: true });
@@ -551,13 +599,18 @@
   }
 
   function getOriginalInfo(el) {
-    if (!el || (el.closest && el.closest('#gstudio-fab-wrap, #gstudio-tooltip'))) {
+    if (!el || (el.closest && el.closest('#gstudio-fab-host, #gstudio-fab-wrap, #gstudio-tooltip'))) {
       return null;
     }
     let cur = el;
     // 向上查找最多 3 层，防止鼠标停在按钮内部的图标上无法触发
     for (let depth = 0; cur && depth < 3; depth++, cur = cur.parentElement) {
-      if (cur.id === 'gstudio-fab-wrap' || cur.id === 'gstudio-translator-btn' || cur.id === 'gstudio-tooltip') {
+      if (
+        cur.id === 'gstudio-fab-host' ||
+        cur.id === 'gstudio-fab-wrap' ||
+        cur.id === 'gstudio-translator-btn' ||
+        cur.id === 'gstudio-tooltip'
+      ) {
         return null;
       }
       const map = elementOrigMap.get(cur);
@@ -626,6 +679,7 @@
     tooltipEl.appendChild(badge);
     tooltipEl.appendChild(content);
     tooltipEl.style.display = 'block';
+    showTopLayer(tooltipEl);
 
     // 计算位置：默认显示在元素正上方，空间不足则自动放到正下方
     const rect = targetEl.getBoundingClientRect();
@@ -649,14 +703,16 @@
     tooltipTimer = null;
     currentHoverTarget = null;
     if (tooltipEl) {
+      hideTopLayer(tooltipEl);
       tooltipEl.style.display = 'none';
     }
   }
 
-  // 10. 页面悬浮控制胶囊（支持拖拽、贴边吸附、收起折叠与 Popup 控制隐藏）
+  // 10. 页面悬浮控制胶囊（Shadow DOM + Top Layer 隔离，支持拖拽、贴边吸附、收起折叠与 Popup 控制隐藏）
   const FAB_EDGE_MARGIN = 16;
   const FAB_DRAG_THRESHOLD = 5;
 
+  let fabHost = null;
   let fabWrap = null;
   let fabExpandedEl = null;
   let fabCollapsedEl = null;
@@ -666,37 +722,43 @@
   let fabCollapsedDot = null;
   let collapseBtn = null;
   let suppressNextClick = false;
+  let aiNoticeTimer = null;
 
   function persistFabState() {
     chrome.storage.local.set({ gstudio_fab_state: { ...fabState } });
   }
 
   function applyFabVisibility() {
-    if (!fabWrap) return;
-    fabWrap.style.display = fabVisible ? 'flex' : 'none';
+    if (!fabHost) return;
     if (fabVisible) {
+      fabHost.style.display = 'block';
+      showTopLayer(fabHost);
       renderFabLayout(false);
+    } else {
+      hideTopLayer(fabHost);
+      fabHost.style.display = 'none';
     }
   }
 
   function applyFabVerticalPosition() {
-    if (!fabWrap || !fabVisible) return;
-    const height = fabWrap.offsetHeight || 36;
+    if (!fabHost || !fabVisible) return;
+    const height = fabHost.offsetHeight || 36;
     const minTop = FAB_EDGE_MARGIN;
     const maxTop = Math.max(minTop, window.innerHeight - height - FAB_EDGE_MARGIN);
     const top = Math.round(minTop + fabState.yRatio * (maxTop - minTop));
-    fabWrap.style.top = `${top}px`;
-    fabWrap.style.bottom = 'auto';
+    fabHost.style.top = `${top}px`;
+    fabHost.style.bottom = 'auto';
   }
 
   function renderFabLayout(animate = false) {
-    if (!fabWrap) return;
+    if (!fabHost || !fabWrap) return;
     const isLeft = fabState.side === 'left';
     const isCollapsed = fabState.collapsed;
 
-    fabWrap.style.transition = animate
-      ? 'left 0.18s ease, right 0.18s ease, top 0.18s ease, border-radius 0.18s ease, opacity 0.18s ease'
+    fabHost.style.transition = animate
+      ? 'left 0.18s ease, right 0.18s ease, top 0.18s ease, opacity 0.18s ease'
       : 'none';
+    fabWrap.style.transition = animate ? 'border-radius 0.18s ease' : 'none';
 
     fabExpandedEl.style.display = isCollapsed ? 'none' : 'flex';
     fabCollapsedEl.style.display = isCollapsed ? 'flex' : 'none';
@@ -708,11 +770,11 @@
       fabWrap.style.borderLeft = isLeft ? 'none' : '1px solid rgba(255, 255, 255, 0.18)';
       fabWrap.style.borderRight = isLeft ? '1px solid rgba(255, 255, 255, 0.18)' : 'none';
       if (isLeft) {
-        fabWrap.style.left = '0px';
-        fabWrap.style.right = 'auto';
+        fabHost.style.left = '0px';
+        fabHost.style.right = 'auto';
       } else {
-        fabWrap.style.right = '0px';
-        fabWrap.style.left = 'auto';
+        fabHost.style.right = '0px';
+        fabHost.style.left = 'auto';
       }
     } else {
       fabWrap.style.borderRadius = '20px';
@@ -722,11 +784,11 @@
       btn.style.padding = isLeft ? '8px 13px 8px 10px' : '8px 10px 8px 13px';
       collapseBtn.style.padding = isLeft ? '8px 8px 8px 10px' : '8px 10px 8px 8px';
       if (isLeft) {
-        fabWrap.style.left = `${FAB_EDGE_MARGIN}px`;
-        fabWrap.style.right = 'auto';
+        fabHost.style.left = `${FAB_EDGE_MARGIN}px`;
+        fabHost.style.right = 'auto';
       } else {
-        fabWrap.style.right = `${FAB_EDGE_MARGIN}px`;
-        fabWrap.style.left = 'auto';
+        fabHost.style.right = `${FAB_EDGE_MARGIN}px`;
+        fabHost.style.left = 'auto';
       }
     }
 
@@ -743,6 +805,13 @@
     let wrapHeight = 0;
     let moved = false;
 
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', finishDrag, true);
+      window.removeEventListener('pointercancel', finishDrag, true);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+
     const onPointerMove = (e) => {
       if (pointerId === null || e.pointerId !== pointerId) return;
       const dx = e.clientX - startX;
@@ -752,11 +821,14 @@
         moved = true;
         isDraggingFab = true;
         suppressNextClick = true;
-        fabWrap.style.transition = 'none';
-        fabWrap.style.left = `${startLeft}px`;
-        fabWrap.style.right = 'auto';
-        fabWrap.style.top = `${startTop}px`;
-        fabWrap.style.bottom = 'auto';
+        try {
+          fabWrap.setPointerCapture(pointerId);
+        } catch (_) {}
+        fabHost.style.transition = 'none';
+        fabHost.style.left = `${startLeft}px`;
+        fabHost.style.right = 'auto';
+        fabHost.style.top = `${startTop}px`;
+        fabHost.style.bottom = 'auto';
         btn.style.cursor = 'grabbing';
         fabCollapsedEl.style.cursor = 'grabbing';
       }
@@ -768,19 +840,26 @@
       const nextLeft = Math.max(0, Math.min(startLeft + dx, maxLeft));
       const nextTop = Math.max(FAB_EDGE_MARGIN, Math.min(startTop + dy, maxTop));
 
-      fabWrap.style.left = `${Math.round(nextLeft)}px`;
-      fabWrap.style.top = `${Math.round(nextTop)}px`;
+      fabHost.style.left = `${Math.round(nextLeft)}px`;
+      fabHost.style.top = `${Math.round(nextTop)}px`;
     };
 
     const finishDrag = (e) => {
-      if (pointerId === null || (e && e.pointerId !== pointerId)) return;
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', finishDrag);
-      window.removeEventListener('pointercancel', finishDrag);
+      if (pointerId === null || (e && typeof e.pointerId === 'number' && e.pointerId !== pointerId)) {
+        return;
+      }
+      const activePointerId = pointerId;
+      cleanupListeners();
       pointerId = null;
 
+      try {
+        if (fabWrap.hasPointerCapture && fabWrap.hasPointerCapture(activePointerId)) {
+          fabWrap.releasePointerCapture(activePointerId);
+        }
+      } catch (_) {}
+
       if (moved) {
-        const rect = fabWrap.getBoundingClientRect();
+        const rect = fabHost.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
         const nextSide = centerX < window.innerWidth / 2 ? 'left' : 'right';
         const minTop = FAB_EDGE_MARGIN;
@@ -799,13 +878,30 @@
         setTimeout(() => {
           suppressNextClick = false;
         }, 0);
+      } else {
+        isDraggingFab = false;
+        suppressNextClick = false;
+        btn.style.cursor = 'pointer';
+        fabCollapsedEl.style.cursor = 'pointer';
       }
       moved = false;
     };
 
+    const handleWindowBlur = () => {
+      if (pointerId !== null) {
+        finishDrag(null);
+      }
+    };
+
     fabWrap.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      const rect = fabWrap.getBoundingClientRect();
+      e.stopPropagation();
+      if (pointerId !== null) {
+        finishDrag(null);
+      }
+      suppressNextClick = false;
+
+      const rect = fabHost.getBoundingClientRect();
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
@@ -815,28 +911,66 @@
       wrapHeight = rect.height;
       moved = false;
 
-      window.addEventListener('pointermove', onPointerMove);
-      window.addEventListener('pointerup', finishDrag);
-      window.addEventListener('pointercancel', finishDrag);
+      window.addEventListener('pointermove', onPointerMove, true);
+      window.addEventListener('pointerup', finishDrag, true);
+      window.addEventListener('pointercancel', finishDrag, true);
+      window.addEventListener('blur', handleWindowBlur);
     });
   }
 
   function createFloatingButton() {
+    fabHost = document.createElement('div');
+    fabHost.id = 'gstudio-fab-host';
+    if (typeof fabHost.showPopover === 'function') {
+      fabHost.setAttribute('popover', 'manual');
+    }
+    Object.assign(fabHost.style, {
+      position: 'fixed',
+      inset: 'auto',
+      zIndex: '2147483647',
+      display: fabVisible ? 'block' : 'none',
+      width: 'auto',
+      height: 'auto',
+      maxWidth: 'none',
+      maxHeight: 'none',
+      margin: '0',
+      padding: '0',
+      border: 'none',
+      background: 'transparent',
+      overflow: 'visible',
+      pointerEvents: 'auto',
+      visibility: 'visible',
+      opacity: '1'
+    });
+
+    const shadow = fabHost.attachShadow ? fabHost.attachShadow({ mode: 'open' }) : null;
+    if (shadow) {
+      const styleEl = document.createElement('style');
+      styleEl.textContent = [
+        ':host { all: initial; position: fixed !important; inset: auto; z-index: 2147483647 !important; pointer-events: auto !important; visibility: visible !important; }',
+        '#gstudio-fab-wrap { pointer-events: auto; }',
+        '#gstudio-fab-wrap button { pointer-events: auto; transition: background-color 0.14s ease, color 0.14s ease; }',
+        '#gstudio-fab-wrap button:hover { background: rgba(255, 255, 255, 0.08) !important; }',
+        '#gstudio-fab-wrap button:active { background: rgba(255, 255, 255, 0.14) !important; }'
+      ].join('\n');
+      shadow.appendChild(styleEl);
+    }
+
     fabWrap = document.createElement('div');
     fabWrap.id = 'gstudio-fab-wrap';
     Object.assign(fabWrap.style, {
-      position: 'fixed',
-      zIndex: '2147483647',
-      display: fabVisible ? 'flex' : 'none',
+      display: 'flex',
       alignItems: 'center',
-      background: 'rgba(28, 28, 32, 0.9)',
+      background: 'rgba(28, 28, 32, 0.92)',
       color: '#fff',
       fontFamily: 'system-ui, -apple-system, sans-serif',
       backdropFilter: 'blur(10px)',
       boxShadow: '0 4px 14px rgba(0, 0, 0, 0.35)',
       userSelect: 'none',
       touchAction: 'none',
+      pointerEvents: 'auto',
       boxSizing: 'border-box',
+      overflow: 'hidden',
       margin: '0',
       padding: '0'
     });
@@ -956,28 +1090,54 @@
 
     fabWrap.appendChild(fabExpandedEl);
     fabWrap.appendChild(fabCollapsedEl);
-    document.body.appendChild(fabWrap);
 
-    btn.addEventListener('click', async () => {
-      if (suppressNextClick || aiStatus === 'downloading') return;
+    if (shadow) {
+      shadow.appendChild(fabWrap);
+    } else {
+      fabHost.appendChild(fabWrap);
+    }
+    getOverlayMountRoot().appendChild(fabHost);
+
+    // 阻止点击/鼠标事件冒泡到宿主页面（防止被画布或 Overlay 全局监听干扰）
+    for (const evtName of ['mousedown', 'mouseup', 'click']) {
+      fabHost.addEventListener(evtName, (e) => {
+        e.stopPropagation();
+      });
+    }
+
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (suppressNextClick) return;
+      clearTimeout(aiNoticeTimer);
+      aiNoticeTimer = null;
       if (enabled && (aiStatus === 'downloadable' || aiStatus === 'failed')) {
+        updateButtonText('译：激活AI中...');
         const instance = await initTranslator(true);
         if (instance && enabled) {
           scanAndTranslate(document.body);
+        } else if (!instance && enabled) {
+          aiStatus = 'unsupported';
+          updateButtonText('译：AI不可用 (词典模式)');
+          aiNoticeTimer = setTimeout(() => {
+            aiNoticeTimer = null;
+            updateButtonText();
+          }, 2200);
         }
         return;
       }
       setEnabledState(!enabled, true);
     });
 
-    collapseBtn.addEventListener('click', () => {
+    collapseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (suppressNextClick) return;
       fabState.collapsed = true;
       renderFabLayout(true);
       persistFabState();
     });
 
-    fabCollapsedEl.addEventListener('click', () => {
+    fabCollapsedEl.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (suppressNextClick) return;
       fabState.collapsed = false;
       renderFabLayout(true);
@@ -986,6 +1146,9 @@
 
     bindFabDragging();
     updateButtonText();
+    if (fabVisible) {
+      showTopLayer(fabHost);
+    }
     renderFabLayout(false);
 
     window.addEventListener('resize', () => {

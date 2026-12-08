@@ -28,9 +28,9 @@
 当前 `manifest.json` 默认匹配以下域名：
 
 - `https://aistudio.google.com/*`（Google AI Studio）
-- `https://flow.google/*`（Google Flow）
-- `https://flowmusic.google/*`（Google Flow Music）
-- `https://labs.google/*`（Google Labs）
+- `https://*.flow.google/*` / `https://*.flow.google.com/*`（Google Flow）
+- `https://*.flowmusic.google/*` / `https://*.flowmusic.app/*`（Google Flow Music）
+- `https://*.labs.google/*`（Google Labs）
 
 ---
 
